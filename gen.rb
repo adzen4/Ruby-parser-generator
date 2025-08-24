@@ -1,62 +1,4 @@
-class Grammar
-  def initialize(productions)
-    @productions = productions
-  end
-
-  def terminal?(symbol)
-    @productions[symbol] == nil
-  end
-
-  def symbols
-    symbols = Set[]
-    @productions.each do |left, right|
-      symbols << left
-      right.each do |alternative|
-        alternative.each do |symbol|
-          symbols << symbol
-        end
-      end
-    end
-    return symbols
-  end
-
-  def non_terminals
-    symbols.filter {|s| !terminal? s}
-  end
-
-  def terminals
-    symbols.filter {|s| terminal? s}
-  end
-
-  def predictions(non_terminal, token)
-    predictions = Set[]
-
-    @productions[non_terminal].each do |alternative|
-      firsts = first_set(alternative[0])
-      if firsts.include? token
-        predictions << alternative
-      end
-    end
-
-    if predictions.length >= 1
-      raise "Grammar has multiple predictions on #{non_terminal}->#{token}"
-    end
-
-    return predictions
-  end
-
-  def first_set(symbol)
-    if terminal? symbol
-      return Set[symbol]
-    else
-      result = Set[]
-      @productions[symbol].each do |alternative|
-        result |= first_set(alternative[0])
-      end
-      return result
-    end
-  end
-end
+require './grammar.rb'
 
 grammar = Grammar.new({
   program: [
@@ -73,13 +15,14 @@ grammar = Grammar.new({
   ],
 
   rest_expression: [
-    %i[empty],
-    %i[operator expression]
-  ]
+    %i[operator expression],
+    %i[]
+  ],
 
   atom: [
     %i[number],
-    %i[identifier]
+    %i[identifier],
+    %i[lparen expression rparen]
   ],
 
   operator: [
@@ -88,9 +31,6 @@ grammar = Grammar.new({
     %i[times]
   ]
 })
-
-terminals = grammar.terminals
-non_terminals = grammar.non_terminals
 
 puts <<preamble
 /*
@@ -107,27 +47,27 @@ def stringify(symbol)
   "symbol_#{symbol.to_s}"
 end
 
+enums = grammar.symbols
+
 puts "enum {"
-grammar.symbols.each_with_index do |symbol, i|
+enums.each_with_index do |symbol, i|
   puts "    #{stringify symbol} = #{i + 1},"
 end
 puts "};"
 
-puts "\n#define SYMBOL_MAX #{grammar.symbols.length + 1}"
+puts "\n#define SYMBOL_MAX #{enums.length + 1}"
 puts "#define PREDICTION_MAX 10\n"
 
 puts "static const int table[SYMBOL_MAX][SYMBOL_MAX][PREDICTION_MAX] = {"
-non_terminals.each do |non_terminal|
+grammar.non_terminals.each do |non_terminal|
   puts "    [#{stringify non_terminal}] = {"
-  terminals.each do |terminal|
-    print "        [#{stringify terminal}] = {"
-    predictions = grammar.predictions(non_terminal, terminal)
-    predictions.each do |prediction|
-      prediction.each do |symbol|
-        print "#{stringify symbol}, "
-      end
+  grammar.terminals.each do |terminal|
+    print "        [#{stringify terminal}] = { "
+    prediction = grammar.prediction(non_terminal, terminal)
+    prediction.each do |symbol|
+      print "#{stringify symbol}, "
     end
-    puts " 0 },"
+    puts "0 },"
   end
   puts "    },"
 end
@@ -155,7 +95,11 @@ int main(void) {
     symbol_equals,
     symbol_identifier,
     symbol_minus,
+    symbol_lparen,
     symbol_number,
+    symbol_plus,
+    symbol_number,
+    symbol_rparen,
     symbol_end,
     0
   };
@@ -184,8 +128,15 @@ int main(void) {
       int *prediction = table[top][token];
 
       if (*prediction == 0) {
-        printf("We have a syntax error. Good luck finding it ;)\\n");
+        printf("Syntax error! good luck finding it!\\n");
+        printf("Info: top=%s, input_index=%i and stack_top=%i\\n", stringify(top), input_index, stack_top);
         return 1;
+      }
+
+      if (*prediction == top) {
+        /* pop the stack, because the current top symbol turns out to be empty */
+        stack_top--;
+        continue;
       }
 
       int n_symbols;
