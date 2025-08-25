@@ -70,7 +70,7 @@ class Grammar
       @rules.each_value do |alternatives|
         alternatives.each do |alternative|
           @alternative_tails << alternative
-          (1...alternative.length-1).each do |i|
+          (1...alternative.length).each do |i|
             @alternative_tails << alternative[i..]
           end
         end
